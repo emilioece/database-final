@@ -1,0 +1,32 @@
+{
+  "professor_username": "professor",
+  "professor_password": "demo-password",
+  "topics": [
+    {
+      "topic_name": "Transactions",
+      "questions": [
+        {
+          "question": "Which transaction property means a change is all or nothing?",
+          "answers": ["atomicity", "atomic"]
+        },
+        {
+          "question": "What isolation anomaly reads data from a transaction that later rolls back?",
+          "answers": ["dirty read"]
+        }
+      ]
+    },
+    {
+      "topic_name": "Design",
+      "questions": [
+        {
+          "question": "What normal form removes transitive dependencies on the key?",
+          "answers": ["third normal form", "3NF"]
+        },
+        {
+          "question": "What attack inserts hostile SQL through unchecked input?",
+          "answers": ["SQL injection"]
+        }
+      ]
+    }
+  ]
+}
