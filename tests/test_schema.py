@@ -139,6 +139,14 @@ def test_rejects_guess_for_a_missing_round(db):
 def test_deleting_a_lobby_deletes_its_guesses(db):
     user_id, lobby_id, question_id = _round(db)
     _guess(db, user_id, lobby_id, question_id, "primary key", 100)
+    before = db.execute(
+        "SELECT COUNT(*) FROM Guesses WHERE lobby_id = %s",
+        (lobby_id,),
+    ).fetchone()[0]
     db.execute("DELETE FROM Lobby WHERE lobby_id = %s", (lobby_id,))
-    remaining = db.execute("SELECT COUNT(*) FROM Guesses").fetchone()[0]
-    assert remaining == 0
+    after = db.execute(
+        "SELECT COUNT(*) FROM Guesses WHERE lobby_id = %s",
+        (lobby_id,),
+    ).fetchone()[0]
+    assert before == 1
+    assert after == 0
