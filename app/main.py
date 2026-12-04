@@ -6,11 +6,13 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
 from app.deps import get_conn
+from app.lobbies import router as lobby_router
 from app.passwords import hash_password, verify_password
 from app.queries import find_user_by_username, insert_user
 from app.tokens import create_token
 
 app = FastAPI()
+app.include_router(lobby_router)
 
 
 class RegisterRequest(BaseModel):
