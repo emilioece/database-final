@@ -43,3 +43,38 @@ def get_guess_text(conn: Connection, guess_id: int) -> str:
 
 def count_users(conn: Connection) -> int:
     return conn.execute(text("SELECT COUNT(*) FROM Users")).scalar_one()
+
+
+def insert_user(
+    conn: Connection,
+    username: str,
+    password_hash: str,
+    date_of_birth,
+) -> int:
+    return conn.execute(
+        text(
+            """
+            INSERT INTO Users (username, password_hash, date_of_birth)
+            VALUES (:username, :password_hash, :date_of_birth)
+            RETURNING user_id
+            """
+        ),
+        {
+            "username": username,
+            "password_hash": password_hash,
+            "date_of_birth": date_of_birth,
+        },
+    ).scalar_one()
+
+
+def find_user_by_username(conn: Connection, username: str):
+    return conn.execute(
+        text(
+            """
+            SELECT user_id, username, password_hash
+            FROM Users
+            WHERE username = :username
+            """
+        ),
+        {"username": username},
+    ).one_or_none()
