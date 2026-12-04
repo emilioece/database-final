@@ -68,10 +68,11 @@ def test_hostile_guess_text_is_stored_as_data(database_url):
                     "target_user_id": user_id,
                 },
             )
+            users_before = count_users(conn)
             guess_id = insert_guess(
                 conn, lobby_id, user_id, question_id, 1, payload, 0
             )
             assert get_guess_text(conn, guess_id) == payload
-            assert count_users(conn) == 1
+            assert count_users(conn) == users_before
         finally:
             transaction.rollback()
