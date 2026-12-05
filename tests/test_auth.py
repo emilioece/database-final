@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-from app.db import get_engine
+from app.db import connect
 from app.main import app
 from app.tokens import read_token
 
@@ -24,11 +23,11 @@ def test_register_stores_a_hash_and_login_rejects_a_wrong_password(
     assert "password" not in created.json()
     assert "password_hash" not in created.json()
 
-    with get_engine(database_url).connect() as conn:
+    with connect(database_url) as conn:
         stored = conn.execute(
-            text("SELECT password_hash FROM Users WHERE username = :username"),
-            {"username": "ada"},
-        ).scalar_one()
+            "SELECT password_hash FROM Users WHERE username = %s",
+            ("ada",),
+        ).fetchone()[0]
     assert stored != "correct-password"
 
     logged_in = client.post(

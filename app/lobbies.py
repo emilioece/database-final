@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
+from psycopg import Connection
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
-from sqlalchemy.engine import Connection
-from sqlalchemy.exc import IntegrityError
 
 from app.deps import current_user_id, get_conn
 from app.queries import (
@@ -58,9 +58,9 @@ def create_lobby(
     for _ in range(5):
         room_code = new_room_code()
         try:
-            with conn.begin_nested():
+            with conn.transaction():
                 lobby_id = insert_lobby(conn, room_code, user_id)
-        except IntegrityError:
+        except UniqueViolation:
             continue
         add_member(conn, lobby_id, user_id)
         return {"lobby_id": lobby_id, "room_code": room_code, "status": "waiting"}
@@ -123,6 +123,8 @@ def get_round(
     if lobby.status != "playing":
         raise HTTPException(status_code=409, detail="lobby is not playing")
     row = current_round(conn, lobby_id)
+    if row is None:
+        raise HTTPException(status_code=409, detail="current round is missing")
     return {
         "round_number": row.round_number,
         "question_id": row.question_id,
@@ -144,6 +146,8 @@ def guess(
     if has_guess(conn, lobby_id, lobby.current_round, user_id):
         raise HTTPException(status_code=409, detail="already guessed this round")
     row = current_round(conn, lobby_id)
+    if row is None:
+        raise HTTPException(status_code=409, detail="current round is missing")
     answers = accepted_answers(conn, row.question_id, row.target_user_id)
     score = score_guess(body.guess_text, answers)
     try:
@@ -156,7 +160,7 @@ def guess(
             body.guess_text,
             score,
         )
-    except IntegrityError:
+    except UniqueViolation:
         raise HTTPException(status_code=409, detail="already guessed this round") from None
     return {"guess_id": guess_id, "score": score}
 

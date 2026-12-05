@@ -1,9 +1,9 @@
 from datetime import date
 
 from fastapi import Depends, FastAPI, HTTPException
+from psycopg import Connection
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
-from sqlalchemy.engine import Connection
-from sqlalchemy.exc import IntegrityError
 
 from app.deps import get_conn
 from app.lobbies import router as lobby_router
@@ -32,7 +32,7 @@ def register(body: RegisterRequest, conn: Connection = Depends(get_conn)):
         user_id = insert_user(
             conn, body.username, hash_password(body.password), body.date_of_birth
         )
-    except IntegrityError:
+    except UniqueViolation:
         raise HTTPException(status_code=409, detail="username already registered") from None
     return {"user_id": user_id, "username": body.username}
 

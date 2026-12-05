@@ -1,9 +1,9 @@
 import json
-import os
 from pathlib import Path
 
 import psycopg
 
+from app.db import database_url
 from app.passwords import hash_password
 
 DEMO_PATH = Path(__file__).resolve().parents[1] / "demo" / "professor_qa.json"
@@ -93,10 +93,7 @@ def _ensure_answer(conn, question_id: int, user_id: int, answer: str) -> None:
 
 
 def main() -> None:
-    url = os.environ.get(
-        "DATABASE_URL", "postgresql://app:app@localhost:5433/app"
-    )
-    with psycopg.connect(url) as conn:
+    with psycopg.connect(database_url()) as conn:
         load_demo(conn)
 
 
