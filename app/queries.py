@@ -5,7 +5,6 @@ def insert_guess(
     conn: Connection,
     lobby_id: int,
     user_id: int,
-    question_id: int,
     round_number: int,
     guess_text: str,
     score: float | None,
@@ -13,12 +12,12 @@ def insert_guess(
     row = conn.execute(
         """
         INSERT INTO Guesses (
-            lobby_id, user_id, question_id, round_number, guess_text, score
+            lobby_id, user_id, round_number, guess_text, score
         )
-        VALUES (%s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s)
         RETURNING guess_id
         """,
-        (lobby_id, user_id, question_id, round_number, guess_text, score),
+        (lobby_id, user_id, round_number, guess_text, score),
     ).fetchone()
     return row[0]
 
@@ -254,3 +253,4 @@ def scoreboard(conn: Connection, lobby_id: int):
         """,
         (lobby_id,),
     ).fetchall()
+

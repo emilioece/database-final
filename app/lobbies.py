@@ -253,7 +253,6 @@ def guess(
             conn,
             lobby_id,
             user_id,
-            row.question_id,
             row.round_number,
             body.guess_text,
             score,
