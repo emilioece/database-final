@@ -1,4 +1,4 @@
-﻿# database final
+# database final
 
 A FastAPI service for a room-code guessing game. Questions and the hidden answers come from `demo/professor_qa.json`. Players register, join a lobby, and submit one guess per round. The score is how close that guess is to an accepted answer.
 
@@ -143,6 +143,21 @@ ORDER BY u.username
 
 Deleting a lobby deletes its `LobbyUsers`, `LobbyQuestions`, and `Guesses` rows (`ON DELETE CASCADE`). Deleting a question deletes its `Answers` rows. A question that is already scheduled cannot be deleted, because `LobbyQuestions.question_id` has no cascade.
 
+## SQL injection
+
+Every value that comes from a client is a bound `%s` parameter in `app/queries.py`. psycopg sends the value separately from the statement, so the database parses the SQL before it sees that value. Usernames, passwords, room codes, and guesses never get concatenated into the query text. A password is hashed in Python and is not part of a SQL statement at all. `date_of_birth` has to be a date, and a lobby id in the path has to be an integer, so those shapes are rejected before a query runs.
+
+The tests in `tests/test_queries.py` send the four usual attack classes through register, login, join, and guess:
+
+| Attack | What it tries to do | What happens here |
+| --- | --- | --- |
+| Tautology | Make a `WHERE` clause true for every row | Login fails. A room code of that shape does not match a real lobby. |
+| Union | Append another `SELECT` and read other rows | The string is stored as one username or one guess. The lookup returns that one row. |
+| Piggy-backed | Run a second statement, such as `DROP TABLE` | `Users` is still there afterward, and the guess text is the whole string. |
+| Inference | Ask a true-or-false question by how the query behaves | The string does not change who can log in. The wrong password still fails. |
+
+A stored username or guess is also bound again when it is read. Saving the string and using it later does not turn it into a statement.
+
 ## Setup
 
 PostgreSQL has to be running before the schema is applied. Create a virtualenv, install the requirements, apply the schema, and load the demo.
@@ -231,4 +246,3 @@ On macOS or Linux, use `.venv/bin/python -m pytest`. The tests drop and recreate
 ## Scoring
 
 `score_guess` in `app/scoring.py` returns 100 when the guess matches an accepted `Answers` row after lowercasing and collapsing whitespace. Any other guess gets a lower score from character similarity. That number is stored on the `Guesses` row for the round. Replacing `score_guess` with an embedding comparison keeps the same score column.
-

@@ -1,3 +1,5 @@
+"""Game SQL. Client values are bound parameters, not pieces of the statement."""
+
 from psycopg import Connection
 
 
@@ -253,4 +255,3 @@ def scoreboard(conn: Connection, lobby_id: int):
         """,
         (lobby_id,),
     ).fetchall()
-
