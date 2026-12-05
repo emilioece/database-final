@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import Depends, FastAPI, HTTPException
 from psycopg import Connection
 from psycopg.errors import UniqueViolation
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.deps import get_conn
 from app.lobbies import router as lobby_router
@@ -17,8 +17,15 @@ app.include_router(lobby_router)
 
 class RegisterRequest(BaseModel):
     username: str = Field(min_length=1, max_length=50)
-    password: str = Field(min_length=8, max_length=128)
+    password: str = Field(min_length=8, max_length=72)
     date_of_birth: date | None = None
+
+    @field_validator("password")
+    @classmethod
+    def password_fits_bcrypt(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > 72:
+            raise ValueError("password must be at most 72 bytes")
+        return value
 
 
 class LoginRequest(BaseModel):

@@ -47,6 +47,12 @@ def test_register_stores_a_hash_and_login_rejects_a_wrong_password(
     assert rejected.status_code == 401
     assert "access_token" not in rejected.json()
 
+    too_long = client.post(
+        "/login",
+        json={"username": "ada", "password": "é" * 40},
+    )
+    assert too_long.status_code == 401
+
 
 def test_duplicate_username_is_rejected(monkeypatch, database_url):
     client = _client(monkeypatch, database_url)
@@ -60,3 +66,12 @@ def test_duplicate_username_is_rejected(monkeypatch, database_url):
     )
     assert first.status_code == 201
     assert second.status_code == 409
+
+
+def test_password_over_72_bytes_is_rejected(monkeypatch, database_url):
+    client = _client(monkeypatch, database_url)
+    response = client.post(
+        "/users",
+        json={"username": "long-pass", "password": "é" * 40},
+    )
+    assert response.status_code == 422
