@@ -43,15 +43,15 @@ def _round(conn):
     return user_id, lobby_id, question_id
 
 
-def _guess(conn, user_id, lobby_id, question_id, text, score):
+def _guess(conn, user_id, lobby_id, text, score):
     conn.execute(
         """
         INSERT INTO Guesses (
-            lobby_id, user_id, question_id, round_number, guess_text, score
+            lobby_id, user_id, round_number, guess_text, score
         )
-        VALUES (%s, %s, %s, %s, %s, %s)
+        VALUES (%s, %s, %s, %s, %s)
         """,
-        (lobby_id, user_id, question_id, 1, text, score),
+        (lobby_id, user_id, 1, text, score),
     )
 
 
@@ -97,17 +97,17 @@ def test_rejects_duplicate_room_code(db):
 def test_rejects_score_outside_zero_to_one_hundred(db):
     user_id, lobby_id, question_id = _round(db)
     with pytest.raises(psycopg.errors.CheckViolation):
-        _guess(db, user_id, lobby_id, question_id, "too high", 101)
+        _guess(db, user_id, lobby_id, "too high", 101)
     db.rollback()
 
     user_id, lobby_id, question_id = _round(db)
     with pytest.raises(psycopg.errors.CheckViolation):
-        _guess(db, user_id, lobby_id, question_id, "too low", -1)
+        _guess(db, user_id, lobby_id, "too low", -1)
 
 
 def test_stores_a_guess_before_it_is_scored(db):
     user_id, lobby_id, question_id = _round(db)
-    _guess(db, user_id, lobby_id, question_id, "primary key", None)
+    _guess(db, user_id, lobby_id, "primary key", None)
     score = db.execute(
         "SELECT score FROM Guesses WHERE lobby_id = %s AND user_id = %s",
         (lobby_id, user_id),
@@ -117,9 +117,9 @@ def test_stores_a_guess_before_it_is_scored(db):
 
 def test_rejects_second_guess_in_the_same_round(db):
     user_id, lobby_id, question_id = _round(db)
-    _guess(db, user_id, lobby_id, question_id, "first", 10)
+    _guess(db, user_id, lobby_id, "first", 10)
     with pytest.raises(psycopg.errors.UniqueViolation):
-        _guess(db, user_id, lobby_id, question_id, "second", 20)
+        _guess(db, user_id, lobby_id, "second", 20)
 
 
 def test_rejects_guess_for_a_missing_round(db):
@@ -128,17 +128,17 @@ def test_rejects_guess_for_a_missing_round(db):
         db.execute(
             """
             INSERT INTO Guesses (
-                lobby_id, user_id, question_id, round_number, guess_text, score
+                lobby_id, user_id, round_number, guess_text, score
             )
-            VALUES (%s, %s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s, %s, %s)
             """,
-            (lobby_id, user_id, question_id, 9, "nobody asked", 0),
+            (lobby_id, user_id, 9, "nobody asked", 0),
         )
 
 
 def test_deleting_a_lobby_deletes_its_guesses(db):
     user_id, lobby_id, question_id = _round(db)
-    _guess(db, user_id, lobby_id, question_id, "primary key", 100)
+    _guess(db, user_id, lobby_id, "primary key", 100)
     before = db.execute(
         "SELECT COUNT(*) FROM Guesses WHERE lobby_id = %s",
         (lobby_id,),
@@ -150,3 +150,26 @@ def test_deleting_a_lobby_deletes_its_guesses(db):
     ).fetchone()[0]
     assert before == 1
     assert after == 0
+
+
+def test_rejects_scheduling_one_question_twice(db):
+    user_id, lobby_id, question_id = _round(db)
+    with pytest.raises(psycopg.errors.UniqueViolation):
+        db.execute(
+            """
+            INSERT INTO LobbyQuestions (
+                lobby_id, question_id, round_number, target_user_id
+            )
+            VALUES (%s, %s, %s, %s)
+            """,
+            (lobby_id, question_id, 2, user_id),
+        )
+
+
+def test_rejects_a_current_round_that_was_not_scheduled(db):
+    _user_id, lobby_id, _question_id = _round(db)
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        db.execute(
+            "UPDATE Lobby SET current_round = %s WHERE lobby_id = %s",
+            (9, lobby_id),
+        )

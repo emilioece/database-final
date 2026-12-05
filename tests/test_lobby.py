@@ -1,13 +1,14 @@
 import json
+from pathlib import Path
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-from app.db import get_engine
+from app.db import connect
 from app.main import app
 from scripts.load_demo import load_demo
+
+DEMO_PATH = Path(__file__).resolve().parents[1] / "demo" / "professor_qa.json"
 
 
 def _client(monkeypatch, database_url):
@@ -30,10 +31,15 @@ def _register(client, username):
     return {"Authorization": f"Bearer {logged_in.json()['access_token']}"}
 
 
+def _question_count() -> int:
+    demo = json.loads(DEMO_PATH.read_text(encoding="utf-8"))
+    return sum(len(topic["questions"]) for topic in demo["topics"])
+
+
 def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     monkeypatch, database_url
 ):
-    with psycopg.connect(database_url) as conn:
+    with connect(database_url) as conn:
         load_demo(conn)
 
     client = _client(monkeypatch, database_url)
@@ -72,19 +78,21 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     assert current.status_code == 200
     body = current.json()
     assert set(body) == {"round_number", "question_id", "question"}
-    with get_engine(database_url).connect() as conn:
-        answers = conn.execute(
-            text(
+    with connect(database_url) as conn:
+        answers = [
+            row.answer_text
+            for row in conn.execute(
                 """
                 SELECT answer_text FROM Answers
-                WHERE question_id = :question_id
-                """
-            ),
-            {"question_id": body["question_id"]},
-        ).scalars()
-        visible = json.dumps(body).lower()
-        for answer in answers:
-            assert answer.lower() not in visible
+                WHERE question_id = %s
+                """,
+                (body["question_id"],),
+            ).fetchall()
+        ]
+    assert answers
+    visible = json.dumps(body).lower()
+    for answer in answers:
+        assert answer.lower() not in visible
 
     blocked = client.post(
         f"/lobbies/{lobby_id}/guesses",
@@ -96,7 +104,7 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     exact = client.post(
         f"/lobbies/{lobby_id}/guesses",
         headers=host,
-        json={"guess_text": "Atomicity"},
+        json={"guess_text": answers[0]},
     )
     assert exact.status_code == 201
     assert exact.json()["score"] == 100
@@ -105,14 +113,14 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     again = client.post(
         f"/lobbies/{lobby_id}/guesses",
         headers=host,
-        json={"guess_text": "Atomicity"},
+        json={"guess_text": answers[0]},
     )
     assert again.status_code == 409
 
     other = client.post(
         f"/lobbies/{lobby_id}/guesses",
         headers=guest,
-        json={"guess_text": "database"},
+        json={"guess_text": "not-an-answer"},
     )
     assert other.status_code == 201
     assert other.json()["score"] < 100
@@ -120,9 +128,10 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
     guest_advance = client.post(f"/lobbies/{lobby_id}/advance", headers=guest)
     assert guest_advance.status_code == 403
 
+    question_count = _question_count()
     seen = []
     finished = None
-    for _ in range(6):
+    for _ in range(question_count):
         advanced = client.post(f"/lobbies/{lobby_id}/advance", headers=host)
         assert advanced.status_code == 200
         finished = advanced.json()
@@ -130,22 +139,43 @@ def test_players_guess_a_hidden_answer_and_the_scoreboard_matches_stored_scores(
             break
         seen.append(finished["current_round"])
     assert finished["status"] == "done"
-    assert seen == [2, 3, 4]
+    assert seen == list(range(2, question_count + 1))
 
     scores = client.get(f"/lobbies/{lobby_id}/scores", headers=guest)
     assert scores.status_code == 200
     by_user = {row["user_id"]: row["score"] for row in scores.json()}
-    with get_engine(database_url).connect() as conn:
+    with connect(database_url) as conn:
         stored = conn.execute(
-            text(
-                """
-                SELECT user_id, COALESCE(SUM(score), 0) AS score
-                FROM Guesses
-                WHERE lobby_id = :lobby_id
-                GROUP BY user_id
-                """
-            ),
-            {"lobby_id": lobby_id},
-        )
+            """
+            SELECT user_id, COALESCE(SUM(score), 0) AS score
+            FROM Guesses
+            WHERE lobby_id = %s
+            GROUP BY user_id
+            """,
+            (lobby_id,),
+        ).fetchall()
         for row in stored:
             assert by_user[row.user_id] == pytest.approx(float(row.score))
+
+
+def test_taken_room_code_is_retried(monkeypatch, database_url):
+    client = _client(monkeypatch, database_url)
+    host = _register(client, "retry-host")
+    codes = iter(["SAMECODE", "SAMECODE", "OTHERCOD"])
+    monkeypatch.setattr("app.lobbies.new_room_code", lambda: next(codes))
+
+    first = client.post("/lobbies", headers=host)
+    assert first.status_code == 201
+    assert first.json()["room_code"] == "SAMECODE"
+
+    second = client.post("/lobbies", headers=host)
+    assert second.status_code == 201
+    assert second.json()["room_code"] == "OTHERCOD"
+    assert second.json()["lobby_id"] != first.json()["lobby_id"]
+
+    scores = client.get(
+        f"/lobbies/{second.json()['lobby_id']}/scores",
+        headers=host,
+    )
+    assert scores.status_code == 200
+    assert [row["username"] for row in scores.json()] == ["retry-host"]
