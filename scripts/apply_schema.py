@@ -1,8 +1,9 @@
-import os
 from pathlib import Path
 
 import psycopg
 from psycopg import ClientCursor
+
+from app.db import database_url
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "sql" / "schema.sql"
 
@@ -13,10 +14,7 @@ def apply_schema(conn) -> None:
 
 
 def main() -> None:
-    url = os.environ.get(
-        "DATABASE_URL", "postgresql://app:app@localhost:5433/app"
-    )
-    with psycopg.connect(url, cursor_factory=ClientCursor) as conn:
+    with psycopg.connect(database_url(), cursor_factory=ClientCursor) as conn:
         apply_schema(conn)
 
 

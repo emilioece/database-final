@@ -1,7 +1,6 @@
 from fastapi.testclient import TestClient
-from sqlalchemy import text
 
-from app.db import get_engine
+from app.db import connect
 from app.main import app
 from app.tokens import read_token
 
@@ -24,11 +23,11 @@ def test_register_stores_a_hash_and_login_rejects_a_wrong_password(
     assert "password" not in created.json()
     assert "password_hash" not in created.json()
 
-    with get_engine(database_url).connect() as conn:
+    with connect(database_url) as conn:
         stored = conn.execute(
-            text("SELECT password_hash FROM Users WHERE username = :username"),
-            {"username": "ada"},
-        ).scalar_one()
+            "SELECT password_hash FROM Users WHERE username = %s",
+            ("ada",),
+        ).fetchone()[0]
     assert stored != "correct-password"
 
     logged_in = client.post(
@@ -48,6 +47,12 @@ def test_register_stores_a_hash_and_login_rejects_a_wrong_password(
     assert rejected.status_code == 401
     assert "access_token" not in rejected.json()
 
+    too_long = client.post(
+        "/login",
+        json={"username": "ada", "password": "é" * 40},
+    )
+    assert too_long.status_code == 401
+
 
 def test_duplicate_username_is_rejected(monkeypatch, database_url):
     client = _client(monkeypatch, database_url)
@@ -61,3 +66,12 @@ def test_duplicate_username_is_rejected(monkeypatch, database_url):
     )
     assert first.status_code == 201
     assert second.status_code == 409
+
+
+def test_password_over_72_bytes_is_rejected(monkeypatch, database_url):
+    client = _client(monkeypatch, database_url)
+    response = client.post(
+        "/users",
+        json={"username": "long-pass", "password": "é" * 40},
+    )
+    assert response.status_code == 422
